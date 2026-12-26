@@ -53,34 +53,68 @@ function filterFoods(q){$('#results').innerHTML=db.foods.concat(staples).map((m,
 function logFood(name,grams,kcal){(db.meals[day]??=[]).push({name,grams,kcal:Math.round(kcal)});tab=2}
 function portion(i){let m=db.foods.concat(staples)[i];modal(m.name,field('Weight in grams','grams',100)+'<p id=estimate></p>',f=>logFood(m.name,+f.grams,m.kcal*f.grams/100),'Add to diary');let g=$('[name=grams]');g.oninput=()=>$('#estimate').textContent=Math.round(m.kcal*g.value/100)+' kcal';g.oninput()}
 function custom(quick){modal(quick?'Quick add':'Custom food',field('Name','name',quick?'Quick add':'','text','required maxlength=70')+field('Calories in this portion','kcal')+(quick?'':field('Portion in grams','grams',100)+'<small>Saved to your food list for next time.</small>'),f=>{if(!quick)db.foods.unshift({name:f.name,kcal:100*f.kcal/f.grams});logFood(f.name,quick?'—':+f.grams,+f.kcal)},'Add to diary')}
-const plans=[['Push','Bench press','Incline dumbbell press','Overhead press','Lateral raise','Triceps pushdown'],['Pull','Deadlift','Lat pulldown','Seated cable row','Face pull','Dumbbell curl'],['Legs','Back squat','Romanian deadlift','Leg press','Leg curl','Calf raise'],['Full body','Goblet squat','Push-up','Dumbbell row','Hip thrust','Crunch']]
-const exercises=[...new Set(plans.flatMap(p=>p.slice(1)).concat(['Pull-up','Chin-up','Dip','Hammer curl','Barbell curl','Barbell row','Chest fly','Cable crossover','Chest press','Dumbbell bench press','Shoulder press','Rear delt fly','Shrug','Skull crusher','Lunge','Bulgarian split squat','Leg extension','Front squat','Hack squat','Glute bridge','Sit-up','Hanging leg raise']))].sort()
-const routines=()=>plans.concat(db.templates)
+const exercises=["Back squat","Barbell curl","Barbell row","Bench press","Bulgarian split squat","Cable crossover","Calf raise","Chest fly","Chest press","Chin-up","Crunch","Deadlift","Dip","Dumbbell bench press","Dumbbell curl","Dumbbell row","Face pull","Front squat","Glute bridge","Goblet squat","Hack squat","Hammer curl","Hanging leg raise","Hip thrust","Incline dumbbell press","Lat pulldown","Lateral raise","Leg curl","Leg extension","Leg press","Lunge","Overhead press","Pull-up","Push-up","Rear delt fly","Romanian deadlift","Seated cable row","Shoulder press","Shrug","Sit-up","Skull crusher","Triceps pushdown"]
+
 function trainingCard(){let n=db.sessions.filter(s=>s.date===day).length
- return btn('<span class=orange>'+I('dumbbell')+'</span><span class=grow>'+(db.active?'Resume '+esc(db.active.name):'Workout')+'<small>'+(n?n+' completed':'Start a routine or train freestyle')+'</small></span>'+I('arrow-up-right'),'go(3)','tile')}
-function start(i){
- let [name,...names]=i<0?['Freestyle']:routines()[i]
- db.active={name,date:day,items:names.map(name=>({name,sets:[blank()]}))};update()
+ return btn('<span class=orange>'+I('dumbbell')+'</span><span class=grow>'+(db.active?'Resume '+esc(db.active.name):'Workout')+'<small>'+(n?n+' completed':'Use a template or train freestyle')+'</small></span>'+I('arrow-up-right'),'go(3)','tile')}
+let draft=null
+function copyPlan(t){
+ // Older templates stored only a name and exercise names.
+ if(Array.isArray(t))return {name:t[0],items:t.slice(1).map(name=>({name,sets:[blank()]}))}
+ return {name:t.name,items:t.items.map(e=>({name:e.name,sets:e.sets.length?e.sets.map(s=>({...s,done:false})):[blank()]}))}
 }
+function start(i){
+ db.active={...(i<0?{name:'Freestyle',items:[]}:copyPlan(db.templates[i])),date:day}
+ update()
+}
+function editPlan(i=-1){
+ draft={...(i<0?{name:'',items:[]}:copyPlan(db.templates[i])),index:i}
+ draw();scrollTo(0,0)
+}
+function closePlan(){draft=null;update();scrollTo(0,0)}
+function deletePlan(){
+ if(confirm('Delete this template? Completed workouts will stay in history.')){
+  db.templates.splice(draft.index,1);closePlan()
+ }
+}
+function savePlan(){
+ draft.name=draft.name.trim()
+ if(!draft.name)return alert('Name your template first.')
+ if(!draft.items.length)return alert('Add at least one exercise.')
+ if(draft.items.some(e=>!e.sets.length||e.sets.some(s=>+s.kg<0||(s.reps!==''&&(!Number.isInteger(+s.reps)||+s.reps<1)))))return alert('Each exercise needs a set. Leave targets blank or enter non-negative kg and positive whole reps.')
+ db.templates[draft.index<0?db.templates.length:draft.index]=copyPlan(draft)
+ closePlan()
+}
+function templateList(){
+ return '<h2>My templates</h2>'+btn(I('plus')+' Create template','editPlan()','wide')+
+ db.templates.map((t,i)=>{
+  const {name,items}=copyPlan(t)
+  return '<div class=row>'+btn('<span class=grow>'+esc(name)+'<small>'+esc(items.map(e=>e.name).join(' · '))+'</small></span>'+I('play'),'start('+i+')','tile','Start '+name)+icon('pencil','editPlan('+i+')','Edit '+name)+'</div>'
+ }).join('')
+}
+function current(){return draft||db.active}
 function blank(){return {kg:'',reps:'',done:false}}
 function workPage(){
- if(db.active)return workout()
- return btn(I('plus')+' Start empty workout','start(-1)','primary wide')+'<h2>Routines</h2>'+routines().map(([name,...items],i)=>btn('<span class=grow>'+esc(name)+'<small>'+esc(items.join(' · '))+'</small></span>'+I('play'),'start('+i+')','tile')).join('')+'<h2>History</h2>'+(db.sessions.map((s,i)=>'<details><summary>'+esc(s.name)+' · '+fmt(s.date)+' '+s.date.slice(0,4)+'</summary>'+s.items.map(x=>'<b>'+esc(x.name)+'</b><p>'+x.sets.map(y=>(y.kg?y.kg+' kg':'Bodyweight')+' × '+y.reps).join(', ')+'</p>').join('')+btn('Delete workout','deleteWorkout('+i+')','wide')+'</details>').join('')||'<p>Finished workouts will appear here.</p>')
+ if(current())return workout()
+ return btn(I('plus')+' Start empty workout','start(-1)','primary wide')+templateList()+'<h2>History</h2>'+(db.sessions.map((s,i)=>'<details><summary>'+esc(s.name)+' · '+fmt(s.date)+' '+s.date.slice(0,4)+'</summary>'+s.items.map(x=>'<b>'+esc(x.name)+'</b><p>'+x.sets.map(y=>(y.kg?y.kg+' kg':'Bodyweight')+' × '+y.reps).join(', ')+'</p>').join('')+btn('Delete workout','deleteWorkout('+i+')','wide')+'</details>').join('')||'<p>Finished workouts will appear here.</p>')
 }
 function deleteWorkout(i){if(confirm('Delete this workout?')){db.sessions.splice(i,1);update()}}
 function workout(){
- let a=db.active
- return '<h2>'+esc(a.name)+' · '+fmt(a.date)+'</h2><p>Leave kg blank for bodyweight. Check a set to start resting.</p>'+btn(I('timer')+' Rest · '+db.rest+'s','rest(db.rest)','wide')+a.items.map((e,i)=>{
+ let a=current()
+ const header=draft?'<h2>'+(draft.index<0?'Create template':'Edit template')+'</h2><label>Template name<input maxlength=40 placeholder="e.g. Upper body" oninput="draft.name=this.value" value="'+esc(draft.name)+'"></label><p>Add exercises in order. Weight and rep targets are optional.</p>':'<h2>'+esc(a.name)+' · '+fmt(a.date)+'</h2><p>Leave kg blank for bodyweight. Check a set to start resting.</p>'+btn(I('timer')+' Rest · '+db.rest+'s','rest(db.rest)','wide')
+ const sets=a.items.map((e,i)=>{
  let prev=db.sessions.flatMap(s=>s.items).find(x=>x.name===e.name)
- return '<section><div class=row><b class=grow>'+esc(e.name)+'</b>'+icon('x','drop('+i+')','Remove exercise')+'</div>'+(prev?'<small>Previous · '+prev.sets.map(y=>(y.kg?y.kg+' kg':'BW')+' × '+y.reps).join(', ')+'</small>':'')+'<div class=set><small>#</small><small>kg</small><small>Reps</small></div>'+e.sets.map((s,j)=>'<div class=set>'+(j+1)+['kg','reps'].map(k=>'<input aria-label="'+k+'" type=number min=0 step="'+(k==='kg'?'any':'1')+'" inputmode="'+(k==='kg'?'decimal':'numeric')+'" value="'+s[k]+'" '+(s.done?'disabled':'')+' oninput="db.active.items['+i+'].sets['+j+'].'+k+'=this.value;save()">').join('')+icon('check','complete('+i+','+j+')','Complete set',s.done?'selected':'')+icon('minus','drop('+i+','+j+')','Remove set')+'</div>').join('')+btn('+ Set','addSet('+i+')','wide ghost lime')+'</section>'
- }).join('')+btn('+ Add exercise','pick()','wide')+btn('Save as routine','template()','wide')+btn('Finish workout','finish()','wide primary')+btn('Discard workout','discard()','wide ghost')
+ return '<section><div class=row><b class=grow>'+esc(e.name)+'</b>'+icon('x','drop('+i+')','Remove exercise')+'</div>'+(prev?'<small>Previous · '+prev.sets.map(y=>(y.kg?y.kg+' kg':'BW')+' × '+y.reps).join(', ')+'</small>':'')+'<div class=set><small>#</small><small>kg</small><small>Reps</small></div>'+e.sets.map((s,j)=>'<div class=set>'+(j+1)+['kg','reps'].map(k=>'<input aria-label="'+k+'" type=number min=0 step="'+(k==='kg'?'any':'1')+'" inputmode="'+(k==='kg'?'decimal':'numeric')+'" value="'+s[k]+'" '+(s.done?'disabled':'')+' oninput="current().items['+i+'].sets['+j+'].'+k+'=this.value;save()">').join('')+(draft?'<span></span>':icon('check','complete('+i+','+j+')','Complete set',s.done?'selected':''))+icon('minus','drop('+i+','+j+')','Remove set')+'</div>').join('')+btn('+ Set','addSet('+i+')','wide ghost lime')+'</section>'
+ }).join('')+btn('+ Add exercise','pick()','wide')
+ if(draft)return header+sets+btn('Save template','savePlan()','wide primary')+btn('Cancel','closePlan()','wide ghost')+(draft.index<0?'':btn('Delete template','deletePlan()','wide ghost orange'))
+ return header+sets+btn('Save as template','template()','wide')+btn('Finish workout','finish()','wide primary')+btn('Discard workout','discard()','wide ghost')
 }
-function addSet(i){let a=db.active.items[i].sets;a.push({...blank(),...a.at(-1),done:false});update()}
-function drop(i,j){let items=db.active.items;if(j===undefined){if(confirm('Remove exercise?'))items.splice(i,1)}else if(!items[i].sets[j].done||confirm('Remove completed set?'))items[i].sets.splice(j,1);update()}
+function addSet(i){let a=current().items[i].sets;a.push({...blank(),...a.at(-1),done:false});update()}
+function drop(i,j){let items=current().items;if(j===undefined){if(confirm('Remove exercise?'))items.splice(i,1)}else if(!items[i].sets[j].done||confirm('Remove completed set?'))items[i].sets.splice(j,1);update()}
 function pick(){modal('Add exercise','<input placeholder="Search or enter exercise" id=query oninput="filterExercises(this.value)">'+btn('+ Use typed name','addExercise(document.getElementById(\'query\').value)','wide primary')+'<div id=results></div>');filterExercises('')}
 function filterExercises(q){$('#results').innerHTML=exercises.map((n,i)=>n.toLowerCase().includes(q.toLowerCase())?btn(n,'addExercise(exercises['+i+'])','wide'):'').join('')}
-function addExercise(n){if(n.trim()){db.active.items.push({name:n.trim(),sets:[blank()]});dlg.close();update()}}
-function template(){if(!db.active.items.length)return alert('Add an exercise first.');modal('Save routine',field('Routine name','name','','text','required maxlength=40'),f=>{db.templates.push([f.name,...db.active.items.map(e=>e.name)]);db.active.name=f.name})}
+function addExercise(n){if(n.trim()){current().items.push({name:n.trim(),sets:[blank()]});dlg.close();update()}}
+function template(){if(!db.active.items.length)return alert('Add an exercise first.');modal('Save template',field('Template name','name','','text','required maxlength=40'),f=>{db.templates.push(copyPlan({...db.active,name:f.name}));db.active.name=f.name})}
 function complete(i,j){let s=db.active.items[i].sets[j];if(!Number.isInteger(+s.reps)||+s.reps<1||+s.kg<0)return alert('Enter positive whole reps and a non-negative weight.');s.done=!s.done;if(s.done)rest(db.rest);update()}
 function finish(){let a=db.active,items=a.items.map(e=>({...e,sets:e.sets.filter(s=>s.done)})).filter(e=>e.sets.length)
  if(!items.length)return alert('Check off a set first.')
@@ -98,7 +132,7 @@ function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(n
 async function restore(file){if(!file)return
  try{let x=JSON.parse(await file.text())
  const date=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&key(at(d))===d,num=n=>Number.isFinite(n)&&n>=0,valid=s=>date(s.date)&&s.items.every(e=>e.sets.every(y=>[y.kg,y.reps].every(v=>v===''||(/^\d*\.?\d+$/.test(v)&&num(+v)))))
- if(!num(x.goal)||!num(x.rest)||!Object.entries(x.weights).every(([d,w])=>date(d)&&num(w))||!Object.entries(x.meals).every(([d,m])=>date(d)&&m.every(y=>num(y.kcal)&&(num(y.grams)||y.grams==='—')))||!x.foods.every(f=>num(f.kcal))||!x.templates.every(t=>Array.isArray(t))||!x.sessions.every(valid)||(x.active&&!valid(x.active))||(x.until&&!num(x.until)))throw Error()
+ if(!num(x.goal)||!num(x.rest)||!Object.entries(x.weights).every(([d,w])=>date(d)&&num(w))||!Object.entries(x.meals).every(([d,m])=>date(d)&&m.every(y=>num(y.kcal)&&(num(y.grams)||y.grams==='—')))||!x.foods.every(f=>num(f.kcal))||!x.templates.every(t=>Array.isArray(t)?t.length>1&&t.every(n=>typeof n==='string'):valid({...t,date:today()}))||!x.sessions.every(valid)||(x.active&&!valid(x.active))||(x.until&&!num(x.until)))throw Error()
  if(confirm('Replace all local data with this backup?')){localStorage.setItem('tempo1',JSON.stringify(x));location.reload()}
  }catch{alert('Cannot load this backup.')}}
 $('#settings').innerHTML=I('settings-2');$('#settings').onclick=prefs
